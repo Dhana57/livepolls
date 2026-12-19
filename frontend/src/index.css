@@ -1,0 +1,32 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
+  --color-paper: #eef1f7;
+  --color-card: #ffffff;
+  --color-ink: #0f1830;
+  --color-muted: #5b6784;
+  --color-line: #d9deea;
+  --color-signal: #2b3cf0;
+  --color-signal-soft: #e4e7ff;
+  --color-live: #e5484d;
+}
+
+body {
+  background: var(--color-paper);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+}
+
+@keyframes pulse-ring {
+  0% { box-shadow: 0 0 0 0 rgb(229 72 77 / 0.55); }
+  100% { box-shadow: 0 0 0 8px rgb(229 72 77 / 0); }
+}
+.live-dot { animation: pulse-ring 1.6s ease-out infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  .live-dot { animation: none; }
+  * { transition-duration: 0.01ms !important; }
+}
+
+:focus-visible { outline: 2px solid var(--color-signal); outline-offset: 2px; }
