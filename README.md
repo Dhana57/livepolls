@@ -1,68 +1,38 @@
-# Quorum: Live Polling Tool
+# Quorum — Real-Time Live Polling Tool
 
-Real-time polling app. Creators log in, publish a poll (2 to 10 options), share a link or QR code, and watch votes arrive live over WebSockets.
+A full-stack live polling web application: **Create poll → Share link → Audience votes → Live results** with zero page refreshes.
 
-**Stack:** React 19, Vite, Tailwind v4, lucide-react | Go 1.25, Gin | MongoDB (Go driver v2) | Redis (go-redis v9, Pub/Sub) | gorilla/websocket | JWT + bcrypt
+## Live Links
+- **Frontend (Vercel):** https://livepolls-dun.vercel.app
+- **Backend Health Check (Render):** https://livepolls-12.onrender.com/health
+- **Demo Video (3–5 min):** Add your Unlisted YouTube or Google Drive link here after uploading
 
-## Run locally
+> **Note for reviewers:** The backend runs on Render's free tier. If it has been idle, the first request may take ~50 seconds to wake up. Opening the `/health` link once wakes it right up.
 
-Prerequisites: Go 1.25+, Node 20+, Docker (for MongoDB and Redis).
+## Tech Stack
+- **Frontend:** React + Vite (`frontend/`, deployed on Vercel)
+- **Backend:** Go + Gin Framework (`backend/`, containerized with Docker on Render)
+- **Database:** MongoDB Atlas (`livepolls` — persistent users, polls, and votes)
+- **Real-Time & Caching:** Upstash Redis (fast vote counters, duplicate-vote lock, Pub/Sub) + WebSockets (`/ws/polls/:id`)
 
+## Key Decisions
+1. **Separated Concerns:** `frontend/` and `backend/` live in independent folders. Inside `backend/`, Go follows a clean layout: `cmd/server/main.go` (entry point), `internal/config` (env + DB/Redis setup), `internal/models` (structs + tags), `internal/middleware` (CORS + JWT auth), `internal/handlers` (REST + WebSocket handlers), and `internal/realtime` (WebSocket Hub + Redis Pub/Sub).
+2. **MongoDB + Redis Split:** MongoDB permanently stores users, polls, and vote records with unique indexes. Redis handles high-speed vote counting, duplicate-vote prevention, and Pub/Sub broadcasting so updates reach every connected browser immediately without polling the database.
+3. **Authentication & Backend Validation:** Passwords are hashed and protected routes require JWT authentication (`Authorization: Bearer <token>`). Request bodies and IDs are validated on the Go backend before touching MongoDB.
+4. **Cloud TLS in Docker:** Added `ca-certificates` to the multi-stage Alpine Docker image so Render can securely connect to MongoDB Atlas (`mongodb+srv://`) and Upstash Redis (`rediss://`).
+5. **SPA Routing & CORS:** Configured `vercel.json` rewrites so refreshing direct poll links avoids `404` errors, scoped `VITE_API_URL` to Production in Vercel, and matched `CORS_ORIGINS` strictly to `https://livepolls-dun.vercel.app` on Render.
+
+## How to Run Locally
+
+### Prerequisites
+- Go installed (1.22+ recommended)
+- Node.js (18+) & npm
+- MongoDB Atlas URI and Upstash Redis URL (or local MongoDB/Redis)
+
+### 1. Start the Backend
 ```bash
-# 1. databases
-docker compose up -d
-
-# 2. backend (http://localhost:8080)
 cd backend
 cp .env.example .env
-go mod tidy          # downloads dependencies and creates go.sum (first run only)
-go run ./cmd/server
-
-# 3. frontend (http://localhost:5173), in a second terminal
-cd frontend
-cp .env.example .env
-npm install
-npm run dev
-```
-
-No Docker? Use a free MongoDB Atlas URI for `MONGO_URI` and an Upstash `rediss://...` URL for `REDIS_URL`.
-
-## Architecture
-
-```
-React (Vite) --REST--> Gin API --> MongoDB (users, polls, votes)
-     ^                    |
-     |                    +--> Redis: counters, voter set, Pub/Sub
-     +----WebSocket---- Hub <--- Redis PSUBSCRIBE pollupdates:*
-```
-
-### API
-| Method | Path | Auth |
-|---|---|---|
-| POST | /api/auth/register, /api/auth/login | no |
-| GET | /api/auth/me | yes |
-| POST | /api/polls | yes |
-| GET | /api/my/polls | yes |
-| GET | /api/polls/:id | optional |
-| POST | /api/polls/:id/vote | optional |
-| PATCH | /api/polls/:id/status | owner |
-| DELETE | /api/polls/:id | owner |
-| GET (WS) | /ws/polls/:id | no |
-
-### Redis design
-- `poll:<id>:votes` (hash, optionId -> count): atomic `HINCRBY` counters, the fast source for live results.
-- `poll:<id>:voters` (set): `SADD` returns 0 for a repeat voter, which makes the one-vote-per-voter check atomic.
-- Channel `pollupdates:<id>`: after each vote the API publishes the new totals. Every server instance runs one `PSUBSCRIBE` and forwards messages to its local WebSocket clients, so you can run several instances behind a load balancer.
-
-### MongoDB design
-- `users`: unique index on `email`.
-- `polls`: question, options (`id`, `text`, `votes`), `creatorId`, `active`, `totalVotes`. Counts are synced on every vote with a positional `$inc`.
-- `votes`: one document per vote with a unique index on `(pollId, voterKey)`. This is the durable duplicate guard if Redis loses data.
-- If Redis counters are missing, they are re-seeded from MongoDB automatically.
-
-### Voter identity
-Logged-in users are identified by user id. Anonymous visitors use a random id stored in the browser (`localStorage`). A determined person can clear it and vote again; true prevention would need accounts or CAPTCHA.
-
-## Deployment
-- **Backend:** deploy `backend/` (a Dockerfile is included) to Render, Railway or Fly.io. Set `MONGO_URI`, `REDIS_URL`, `JWT_SECRET`, `CORS_ORIGINS=https://your-frontend-domain`. The platform must support WebSockets.
-- **Frontend:** deploy `frontend/` to Vercel or Netlify with `VITE_API_URL=https://your-backend-domain`. Add a rewrite of all paths to `/index.html` so `/poll/:id` links work.
+# Fill in MONGO_URI, MONGO_DB, REDIS_URL, JWT_SECRET, CORS_ORIGINS=http://localhost:5173
+go mod download
+go run ./cmd/server/main.go
